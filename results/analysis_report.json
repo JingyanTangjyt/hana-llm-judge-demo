@@ -1,0 +1,42 @@
+{
+  "mode": "MOCK",
+  "model": "mock (pre-validated)",
+  "n_cases": 6,
+  "decision_accuracy": 1.0,
+  "n_decision_mismatches": 0,
+  "mismatched_case_ids": [],
+  "per_dimension_correlation": {
+    "hana_efficiency_and_resource": {
+      "n": 6,
+      "pearson_r": 1.0,
+      "pearson_p": 0.0,
+      "spearman_r": 1.0,
+      "spearman_p": 0.0,
+      "mean_absolute_error": 0.0
+    },
+    "transaction_and_concurrency_safety": {
+      "n": 6,
+      "pearson_r": 0.9932,
+      "pearson_p": 0.0001,
+      "spearman_r": 1.0,
+      "spearman_p": 0.0,
+      "mean_absolute_error": 0.1667
+    },
+    "security_and_tenant_isolation": {
+      "n": 6,
+      "pearson_r": 1.0,
+      "pearson_p": 0.0,
+      "spearman_r": 1.0,
+      "spearman_p": 0.0,
+      "mean_absolute_error": 0.0
+    },
+    "code_maintainability_and_intent": {
+      "n": 6,
+      "pearson_r": 0.9858,
+      "pearson_p": 0.0003,
+      "spearman_r": 1.0,
+      "spearman_p": 0.0,
+      "mean_absolute_error": 0.1667
+    }
+  }
+}

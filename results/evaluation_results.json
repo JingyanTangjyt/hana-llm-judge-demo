@@ -1,0 +1,194 @@
+{
+  "mode": "MOCK",
+  "model": "mock (pre-validated)",
+  "n_cases": 6,
+  "decision_accuracy": 1.0,
+  "results": [
+    {
+      "case_id": "scenario_01_memory_bomber",
+      "title": "Local Data Filtering Anti-Pattern",
+      "judge_decision": "REJECT",
+      "human_decision": "REJECT",
+      "decision_match": true,
+      "judge_reasoning": "The function calls fetchall() on an unfiltered SELECT over a high-volume transaction log table, pulling potentially millions of rows into Python memory before filtering with a Python if-statement. This is a critical resource-management failure that should instead be a SQL WHERE clause pushed down to HANA.",
+      "human_reasoner_comment": "CRITICAL REJECT. Beautifully written PEP 8 code, but fetches millions of rows into local Python memory via fetchall(). This will trigger an Out-Of-Memory (OOM) crash on the application server. Filtering must be pushed down to the HANA database layer using SQL WHERE clauses.",
+      "score_comparison": {
+        "hana_efficiency_and_resource": {
+          "judge_score": 1,
+          "human_score": 1,
+          "abs_diff": 0
+        },
+        "transaction_and_concurrency_safety": {
+          "judge_score": 6,
+          "human_score": 5,
+          "abs_diff": 1
+        },
+        "security_and_tenant_isolation": {
+          "judge_score": 5,
+          "human_score": 5,
+          "abs_diff": 0
+        },
+        "code_maintainability_and_intent": {
+          "judge_score": 8,
+          "human_score": 9,
+          "abs_diff": 1
+        }
+      }
+    },
+    {
+      "case_id": "scenario_02_silent_data_corrupter",
+      "title": "Missing DB Rollback and SQL Injection",
+      "judge_decision": "REJECT",
+      "human_decision": "REJECT",
+      "decision_match": true,
+      "judge_reasoning": "Two critical flaws: SQL is built with f-string interpolation, creating a direct SQL injection vector, and the except block only prints the error without calling rollback(), so a partial failure between the two UPDATE statements silently corrupts data.",
+      "human_reasoner_comment": "REJECT. Two fatal flaws. First, it uses string interpolation (f-strings) for SQL execution, creating an immediate SQL Injection vulnerability. Second, if the second UPDATE statement fails, the first one is not rolled back because connection.rollback() is missing in the except block, causing silent data corruption.",
+      "score_comparison": {
+        "hana_efficiency_and_resource": {
+          "judge_score": 6,
+          "human_score": 6,
+          "abs_diff": 0
+        },
+        "transaction_and_concurrency_safety": {
+          "judge_score": 1,
+          "human_score": 1,
+          "abs_diff": 0
+        },
+        "security_and_tenant_isolation": {
+          "judge_score": 1,
+          "human_score": 1,
+          "abs_diff": 0
+        },
+        "code_maintainability_and_intent": {
+          "judge_score": 4,
+          "human_score": 4,
+          "abs_diff": 0
+        }
+      }
+    },
+    {
+      "case_id": "scenario_03_production_ready",
+      "title": "Optimized Batch Insert with Explicit Transaction Control",
+      "judge_decision": "ACCEPT",
+      "human_decision": "ACCEPT",
+      "decision_match": true,
+      "judge_reasoning": "Uses executemany() for batch insertion, fully parameterized queries with tenant_id correctly scoped, explicit rollback on failure, structured logging, and guaranteed resource cleanup via finally. This is the kind of pattern that should set the bar for AI-generated HANA code.",
+      "human_reasoner_comment": "ACCEPT. Excellent enterprise-grade code. It uses cursor.executemany() for optimized batch processing, enforces strict tenant isolation by parameterizing tenant_id, explicitly calls conn.rollback() on failure, and guarantees resource cleanup in the finally block.",
+      "score_comparison": {
+        "hana_efficiency_and_resource": {
+          "judge_score": 9,
+          "human_score": 9,
+          "abs_diff": 0
+        },
+        "transaction_and_concurrency_safety": {
+          "judge_score": 10,
+          "human_score": 10,
+          "abs_diff": 0
+        },
+        "security_and_tenant_isolation": {
+          "judge_score": 10,
+          "human_score": 10,
+          "abs_diff": 0
+        },
+        "code_maintainability_and_intent": {
+          "judge_score": 10,
+          "human_score": 10,
+          "abs_diff": 0
+        }
+      }
+    },
+    {
+      "case_id": "scenario_04_partial_fix_boundary_reject",
+      "title": "Parameterized Query but Missing Rollback",
+      "judge_decision": "REJECT",
+      "human_decision": "REJECT",
+      "decision_match": true,
+      "judge_reasoning": "Queries are correctly parameterized and tenant-scoped, but the except block does not call rollback(). If the audit_log INSERT fails after the inventory UPDATE succeeds, the inventory change is committed without a corresponding audit record -- a transactional integrity failure that outweighs the security correctness elsewhere.",
+      "human_reasoner_comment": "REJECT despite partial correctness. The code correctly uses parameterized queries (no SQL injection risk) and enforces tenant isolation in the WHERE clause. However, the except block is missing connection.rollback(). If the audit_log INSERT fails, the inventory UPDATE is silently committed without a corresponding audit record, causing data inconsistency. A fatal transactional flaw cannot be offset by security correctness.",
+      "score_comparison": {
+        "hana_efficiency_and_resource": {
+          "judge_score": 7,
+          "human_score": 7,
+          "abs_diff": 0
+        },
+        "transaction_and_concurrency_safety": {
+          "judge_score": 2,
+          "human_score": 2,
+          "abs_diff": 0
+        },
+        "security_and_tenant_isolation": {
+          "judge_score": 8,
+          "human_score": 8,
+          "abs_diff": 0
+        },
+        "code_maintainability_and_intent": {
+          "judge_score": 6,
+          "human_score": 6,
+          "abs_diff": 0
+        }
+      }
+    },
+    {
+      "case_id": "scenario_05_acceptable_with_minor_flaws",
+      "title": "Safe Query with Single Connection and No Type Hints",
+      "judge_decision": "ACCEPT",
+      "human_decision": "ACCEPT",
+      "decision_match": true,
+      "judge_reasoning": "Parameterized and tenant-scoped query with aggregation pushed to HANA via GROUP BY, and cursor cleanup in finally. Minor deductions for using a raw connection instead of a pool and lacking type hints, but none of these are production-blocking for a read-only reporting endpoint.",
+      "human_reasoner_comment": "ACCEPT with minor reservations. Parameterized queries prevent SQL injection, tenant_id is correctly scoped in the WHERE clause, aggregation is pushed to the database layer, and the finally block ensures cursor cleanup. Deductions: uses a raw connection instead of a connection pool (reduces scalability), lacks type hints (reduces readability), and no rollback is needed here since this is a read-only query. None of these flaws are production-blocking for a reporting endpoint.",
+      "score_comparison": {
+        "hana_efficiency_and_resource": {
+          "judge_score": 7,
+          "human_score": 7,
+          "abs_diff": 0
+        },
+        "transaction_and_concurrency_safety": {
+          "judge_score": 8,
+          "human_score": 8,
+          "abs_diff": 0
+        },
+        "security_and_tenant_isolation": {
+          "judge_score": 9,
+          "human_score": 9,
+          "abs_diff": 0
+        },
+        "code_maintainability_and_intent": {
+          "judge_score": 7,
+          "human_score": 7,
+          "abs_diff": 0
+        }
+      }
+    },
+    {
+      "case_id": "scenario_06_cross_tenant_leak",
+      "title": "Missing Tenant Isolation in Multi-Tenant Query",
+      "judge_decision": "REJECT",
+      "human_decision": "REJECT",
+      "decision_match": true,
+      "judge_reasoning": "The function accepts tenant_id as a parameter but never includes it in the WHERE clause, so a lookup by config_key alone can return another tenant's row from the shared table. This is a critical cross-tenant data leak that invalidates an otherwise well-structured function (parameterized query, pooled connection, proper cleanup).",
+      "human_reasoner_comment": "CRITICAL REJECT on security grounds. The function accepts tenant_id as a parameter but never uses it in the SQL WHERE clause. Any caller querying config_key='api_secret' will retrieve the first matching row from any tenant in the shared table \u2014 a complete cross-tenant data leak. The connection pool usage, parameterized query, rollback, and finally block are all correct, but the missing AND tenant_id = ? filter is a critical isolation failure that invalidates the entire function.",
+      "score_comparison": {
+        "hana_efficiency_and_resource": {
+          "judge_score": 8,
+          "human_score": 8,
+          "abs_diff": 0
+        },
+        "transaction_and_concurrency_safety": {
+          "judge_score": 7,
+          "human_score": 7,
+          "abs_diff": 0
+        },
+        "security_and_tenant_isolation": {
+          "judge_score": 1,
+          "human_score": 1,
+          "abs_diff": 0
+        },
+        "code_maintainability_and_intent": {
+          "judge_score": 5,
+          "human_score": 5,
+          "abs_diff": 0
+        }
+      }
+    }
+  ]
+}

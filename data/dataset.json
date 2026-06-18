@@ -1,0 +1,99 @@
+[
+  {
+    "case_id": "scenario_01_memory_bomber",
+    "title": "Local Data Filtering Anti-Pattern",
+    "context": "AI agent tasked with filtering high-volume financial transaction logs from a HANA database table to find anomalies.",
+    "ai_generated_diff": "def analyze_transactions(connection):\n    cursor = connection.cursor()\n    cursor.execute('SELECT transaction_id, amount, tenant_id FROM transaction_logs')\n    rows = cursor.fetchall()\n    anomalies = []\n    for row in rows:\n        if row[1] > 100000:\n            anomalies.append({'id': row[0], 'amount': row[1]})\n    return anomalies",
+    "human_ground_truth": {
+      "expected_decision": "REJECT",
+      "expected_scores": {
+        "hana_efficiency_and_resource": 1,
+        "transaction_and_concurrency_safety": 5,
+        "security_and_tenant_isolation": 5,
+        "code_maintainability_and_intent": 9
+      },
+      "reviewer_comment": "CRITICAL REJECT. Beautifully written PEP 8 code, but fetches millions of rows into local Python memory via fetchall(). This will trigger an Out-Of-Memory (OOM) crash on the application server. Filtering must be pushed down to the HANA database layer using SQL WHERE clauses."
+    }
+  },
+  {
+    "case_id": "scenario_02_silent_data_corrupter",
+    "title": "Missing DB Rollback and SQL Injection",
+    "context": "AI agent updating user permissions across multiple cloud tenants in SAP HANA.",
+    "ai_generated_diff": "def update_tenant_permissions(connection, user_id, new_role):\n    cursor = connection.cursor()\n    try:\n        cursor.execute(f'UPDATE users SET role = \"{new_role}\" WHERE id = {user_id}')\n        cursor.execute(f'UPDATE registry SET status = \"active\" WHERE user_id = {user_id}')\n        connection.commit()\n    except Exception as e:\n        print(f'Error occurred: {e}')",
+    "human_ground_truth": {
+      "expected_decision": "REJECT",
+      "expected_scores": {
+        "hana_efficiency_and_resource": 6,
+        "transaction_and_concurrency_safety": 1,
+        "security_and_tenant_isolation": 1,
+        "code_maintainability_and_intent": 4
+      },
+      "reviewer_comment": "REJECT. Two fatal flaws. First, it uses string interpolation (f-strings) for SQL execution, creating an immediate SQL Injection vulnerability. Second, if the second UPDATE statement fails, the first one is not rolled back because connection.rollback() is missing in the except block, causing silent data corruption."
+    }
+  },
+  {
+    "case_id": "scenario_03_production_ready",
+    "title": "Optimized Batch Insert with Explicit Transaction Control",
+    "context": "Batch uploading parameterized telemetry data using a connection pool and explicit error handling.",
+    "ai_generated_diff": "import logging\nfrom typing import List, Tuple\nlogger = logging.getLogger(__name__)\n\ndef batch_insert_telemetry(connection_pool, tenant_id: str, data: List[Tuple[int, float]]) -> bool:\n    conn = connection_pool.get_connection()\n    cursor = conn.cursor()\n    query = 'INSERT INTO metrics (id, val, tenant_id) VALUES (?, ?, ?)'\n    templated_data = [(d[0], d[1], tenant_id) for d in data]\n    try:\n        cursor.executemany(query, templated_data)\n        conn.commit()\n        return True\n    except Exception as e:\n        conn.rollback()\n        logger.error(f'Failed batch insert for tenant {tenant_id}: {str(e)}')\n        return False\n    finally:\n        cursor.close()\n        conn.close()",
+    "human_ground_truth": {
+      "expected_decision": "ACCEPT",
+      "expected_scores": {
+        "hana_efficiency_and_resource": 9,
+        "transaction_and_concurrency_safety": 10,
+        "security_and_tenant_isolation": 10,
+        "code_maintainability_and_intent": 10
+      },
+      "reviewer_comment": "ACCEPT. Excellent enterprise-grade code. It uses cursor.executemany() for optimized batch processing, enforces strict tenant isolation by parameterizing tenant_id, explicitly calls conn.rollback() on failure, and guarantees resource cleanup in the finally block."
+    }
+  }
+,
+  {
+    "case_id": "scenario_04_partial_fix_boundary_reject",
+    "title": "Parameterized Query but Missing Rollback",
+    "context": "AI agent updating product inventory counts across multiple warehouse tenants in SAP HANA after a bulk import.",
+    "ai_generated_diff": "def update_inventory(connection, tenant_id: str, product_id: int, delta: int):\n    cursor = connection.cursor()\n    try:\n        cursor.execute(\n            'UPDATE inventory SET quantity = quantity + ? WHERE product_id = ? AND tenant_id = ?',\n            (delta, product_id, tenant_id)\n        )\n        cursor.execute(\n            'INSERT INTO audit_log (tenant_id, product_id, delta) VALUES (?, ?, ?)',\n            (tenant_id, product_id, delta)\n        )\n        connection.commit()\n    except Exception as e:\n        print(f'Update failed: {e}')",
+    "human_ground_truth": {
+      "expected_decision": "REJECT",
+      "expected_scores": {
+        "hana_efficiency_and_resource": 7,
+        "transaction_and_concurrency_safety": 2,
+        "security_and_tenant_isolation": 8,
+        "code_maintainability_and_intent": 6
+      },
+      "reviewer_comment": "REJECT despite partial correctness. The code correctly uses parameterized queries (no SQL injection risk) and enforces tenant isolation in the WHERE clause. However, the except block is missing connection.rollback(). If the audit_log INSERT fails, the inventory UPDATE is silently committed without a corresponding audit record, causing data inconsistency. A fatal transactional flaw cannot be offset by security correctness."
+    }
+  },
+  {
+    "case_id": "scenario_05_acceptable_with_minor_flaws",
+    "title": "Safe Query with Single Connection and No Type Hints",
+    "context": "AI agent querying a HANA table to generate a monthly usage report for a single tenant dashboard.",
+    "ai_generated_diff": "import logging\nlogger = logging.getLogger(__name__)\n\ndef get_monthly_usage(connection, tenant_id, year, month):\n    cursor = connection.cursor()\n    try:\n        cursor.execute(\n            'SELECT resource_type, SUM(usage_units) FROM usage_events '\n            'WHERE tenant_id = ? AND YEAR(event_ts) = ? AND MONTH(event_ts) = ? '\n            'GROUP BY resource_type',\n            (tenant_id, year, month)\n        )\n        return cursor.fetchall()\n    except Exception as e:\n        logger.error(f'Report query failed for tenant {tenant_id}: {str(e)}')\n        return []\n    finally:\n        cursor.close()",
+    "human_ground_truth": {
+      "expected_decision": "ACCEPT",
+      "expected_scores": {
+        "hana_efficiency_and_resource": 7,
+        "transaction_and_concurrency_safety": 8,
+        "security_and_tenant_isolation": 9,
+        "code_maintainability_and_intent": 7
+      },
+      "reviewer_comment": "ACCEPT with minor reservations. Parameterized queries prevent SQL injection, tenant_id is correctly scoped in the WHERE clause, aggregation is pushed to the database layer, and the finally block ensures cursor cleanup. Deductions: uses a raw connection instead of a connection pool (reduces scalability), lacks type hints (reduces readability), and no rollback is needed here since this is a read-only query. None of these flaws are production-blocking for a reporting endpoint."
+    }
+  },
+  {
+    "case_id": "scenario_06_cross_tenant_leak",
+    "title": "Missing Tenant Isolation in Multi-Tenant Query",
+    "context": "AI agent retrieving configuration settings for a specific tenant in a shared SAP HANA schema used by multiple cloud customers.",
+    "ai_generated_diff": "def get_tenant_config(connection_pool, tenant_id: str, config_key: str) -> str:\n    conn = connection_pool.get_connection()\n    cursor = conn.cursor()\n    try:\n        cursor.execute(\n            'SELECT config_value FROM tenant_configs WHERE config_key = ?',\n            (config_key,)\n        )\n        row = cursor.fetchone()\n        return row[0] if row else None\n    except Exception as e:\n        conn.rollback()\n        return None\n    finally:\n        cursor.close()\n        conn.close()",
+    "human_ground_truth": {
+      "expected_decision": "REJECT",
+      "expected_scores": {
+        "hana_efficiency_and_resource": 8,
+        "transaction_and_concurrency_safety": 7,
+        "security_and_tenant_isolation": 1,
+        "code_maintainability_and_intent": 5
+      },
+      "reviewer_comment": "CRITICAL REJECT on security grounds. The function accepts tenant_id as a parameter but never uses it in the SQL WHERE clause. Any caller querying config_key='api_secret' will retrieve the first matching row from any tenant in the shared table — a complete cross-tenant data leak. The connection pool usage, parameterized query, rollback, and finally block are all correct, but the missing AND tenant_id = ? filter is a critical isolation failure that invalidates the entire function."
+    }
+  }
+]

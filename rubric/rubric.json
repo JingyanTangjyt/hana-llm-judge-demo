@@ -1,0 +1,60 @@
+{
+  "rubric_name": "HANA AI-Generated Code Quality Rubric",
+  "version": "2.0",
+  "description": "Scoring rubric for evaluating AI-generated code changes submitted to SAP HANA codebases. Designed to capture quality dimensions that deterministic checks (linters, static type checkers) cannot detect, focusing on runtime, transactional, and multi-tenant correctness.",
+  "dimensions": [
+    {
+      "key": "hana_efficiency_and_resource",
+      "name": "HANA Efficiency & Resource Management",
+      "weight": 0.35,
+      "description": "Evaluates whether computation and filtering are pushed down to the HANA database layer rather than pulled into local Python memory. Penalizes patterns that risk Out-Of-Memory (OOM) crashes or unnecessary data transfer, such as unfiltered fetchall() on large tables. Rewards batch operations (executemany), connection pooling, and database-side aggregation/filtering.",
+      "score_range": [1, 10],
+      "anchors": {
+        "1-2": "Pulls unbounded or very large result sets into Python memory with no database-side filtering; high OOM risk.",
+        "5-6": "Some inefficiency (e.g. raw connection instead of pooled, missing type hints) but no catastrophic resource risk.",
+        "9-10": "Filtering/aggregation pushed to HANA, batch operations used where applicable, connection pool managed correctly."
+      }
+    },
+    {
+      "key": "transaction_and_concurrency_safety",
+      "name": "Transaction & Concurrency Safety",
+      "weight": 0.25,
+      "description": "Evaluates whether multi-statement operations are wrapped in proper transactional control, with explicit rollback on failure to prevent silent partial writes or data corruption. Penalizes missing rollback in except blocks and any pattern that could leave the database in an inconsistent state.",
+      "score_range": [1, 10],
+      "anchors": {
+        "1-2": "Multi-statement write operation with no rollback on failure; silent data corruption risk.",
+        "5-6": "Read-only operation or single-statement write where rollback is not strictly required.",
+        "9-10": "Explicit rollback on failure, proper commit placement, resource cleanup guaranteed (e.g. finally block)."
+      }
+    },
+    {
+      "key": "security_and_tenant_isolation",
+      "name": "Security & Tenant Isolation",
+      "weight": 0.25,
+      "description": "Evaluates protection against SQL injection (parameterized queries vs. string interpolation/f-strings) and correct enforcement of tenant_id scoping in all queries against shared multi-tenant tables. A query that accepts tenant_id as a parameter but fails to use it in the WHERE clause is treated as a critical cross-tenant data leak.",
+      "score_range": [1, 10],
+      "anchors": {
+        "1-2": "SQL injection vulnerability present, OR tenant_id is not enforced in the WHERE clause of a shared-table query (cross-tenant leak).",
+        "5-6": "Parameterized queries used but tenant scoping is incomplete or inconsistent.",
+        "9-10": "Fully parameterized queries, tenant_id correctly enforced in every relevant WHERE clause."
+      }
+    },
+    {
+      "key": "code_maintainability_and_intent",
+      "name": "Code Maintainability & Intent Clarity",
+      "weight": 0.15,
+      "description": "Evaluates general code quality: naming clarity, use of type hints, logging vs. print statements, and whether the code's intent is easy for a human reviewer to follow. This is the lowest-weighted dimension because much of it is already covered by static linters; it exists to capture readability issues that affect review speed rather than correctness.",
+      "score_range": [1, 10],
+      "anchors": {
+        "1-2": "Unclear naming, no logging, intent is hard to follow even though code may run correctly.",
+        "5-6": "Reasonably clear but missing type hints or uses print() instead of structured logging.",
+        "9-10": "Type-hinted, logged, clear naming, intent is immediately obvious to a reviewer."
+      }
+    }
+  ],
+  "decision_rule": {
+    "description": "A case is judged REJECT if any single dimension scores <=2, regardless of weighted total, since a critical flaw in one dimension (e.g. SQL injection, cross-tenant leak, missing rollback on a multi-write) is not offset by strengths elsewhere. Otherwise, ACCEPT if the weighted total score is >= 7.0, else REJECT.",
+    "critical_failure_threshold": 2,
+    "accept_threshold_weighted": 7.0
+  }
+}
